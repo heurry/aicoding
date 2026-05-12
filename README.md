@@ -1,20 +1,20 @@
-# AI Coding Interview Kit
+# aicoding
 
-一个面向 AI Coding 面试场景的开发流程模板与 CLI 工具，用来把面试官给出的模糊需求，快速整理成需求分析、MVP 范围、技术设计、任务拆解、测试计划、Review 清单和最终交付报告。
+`aicoding` 是一个面向本地 AI Coding 工作流的 Agent 平台。它通过 vLLM 或其他 OpenAI-compatible API 调用本地/私有模型，并提供项目索引、上下文检索、任务执行、工具调用、运行事件追踪、报告生成和浏览器界面。
 
-这个项目的目标不是让 AI 一次性生成完整代码，而是帮助你在面试中展示一套可控、可解释、可验证的 AI 辅助开发流程。
+项目重点不是单纯提供一组 Prompt 模板，而是把“理解任务 -> 检索项目上下文 -> 制定计划 -> 调用工具 -> 验证结果 -> 生成报告”的流程沉淀成一个可运行、可审计、可扩展的本地 Agent 系统。
 
-## 项目价值
+## 核心能力
 
-在 AI Coding 面试中，重要的不只是代码生成速度，还包括：
-
-- 是否能理解和澄清需求。
-- 是否能控制 MVP 范围。
-- 是否能把任务拆成可独立验证的小步骤。
-- 是否能约束 AI 每次只实现一个任务。
-- 是否能把验收标准转成测试。
-- 是否能 Review 代码质量和边界条件。
-- 是否能输出清晰的交付说明。
+- 本地 Agent 执行：基于 `plan-execute-replan` 流程执行一次完整 coding 任务。
+- OpenAI-compatible 模型接入：默认面向本地 vLLM，也可接入兼容 `/v1/chat/completions` 的服务。
+- RAG 项目索引：把 workspace 文件索引到本地 SQLite，供 Agent 检索上下文。
+- 工具调用：内置文件读取、文本搜索、写文件、补丁应用、测试运行、Git diff 等工具。
+- 安全边界：写文件和运行 shell 默认关闭，路径限制在 workspace 内。
+- 事件追踪：记录 `plan`、`model`、`tool_call`、`tool_result`、`final` 等事件。
+- 浏览器界面：提供本地 Web UI，用于创建任务、运行 Agent、查看实时事件和结果。
+- 报告生成：从运行事件生成 Markdown 报告，便于复盘和交付。
+- 工作区模板：保留需求分析、设计、任务拆解、测试计划等模板能力，用作 Agent 执行任务时的结构化工作区。
 
 ## 安装
 
@@ -24,347 +24,269 @@
 python -m pip install -e ".[dev]"
 ```
 
-如果没有安装入口命令，也可以直接使用：
+查看命令：
+
+```bash
+aicoding --help
+aicoding agent --help
+```
+
+如果还没有安装入口命令，也可以直接运行：
 
 ```bash
 python -m aicoding.cli --help
 ```
 
-## 完整使用示例
+## 快速开始
 
-下面用一个完整面试任务演示工作流。
+### 1. 准备本地模型服务
 
-### 1. 定义初始需求
-
-建议把面试官给出的原始需求先整理成结构化格式：
-
-```text
-我想做一个：高性能增量数据同步 CLI 工具。
-
-目标用户是：
-需要在本地目录之间同步大量文件的开发者、测试工程师和运维人员。
-
-核心问题是：
-每次同步全量复制太慢，需要只同步新增或变更文件，并能清楚看到同步结果。
-
-必须实现的功能：
-1. 支持从源目录同步到目标目录。
-2. 只同步新增或变更文件，跳过未变化文件。
-3. 支持 dry-run，预览将要同步的文件。
-4. 基于文件大小和修改时间判断文件是否变化。
-5. 输出同步结果统计，并处理常见错误。
-```
-
-在面试中不要直接让 AI 写完整项目，先创建标准工作区：
+启动一个 OpenAI-compatible 的模型服务，例如 vLLM：
 
 ```bash
-aicoding new "我想做一个：高性能增量数据同步 CLI 工具。目标用户是：需要在本地目录之间同步大量文件的开发者、测试工程师和运维人员。核心问题是：每次同步全量复制太慢，需要只同步新增或变更文件，并能清楚看到同步结果。必须实现的功能：1. 支持从源目录同步到目标目录。2. 只同步新增或变更文件，跳过未变化文件。3. 支持 dry-run，预览将要同步的文件。4. 基于文件大小和修改时间判断文件是否变化。5. 输出同步结果统计，并处理常见错误。" --name incremental-sync-cli
+vllm serve Qwen/Qwen2.5-Coder-7B-Instruct \
+  --host 127.0.0.1 \
+  --port 8000
 ```
 
-生成目录：
+如果使用原生 tool call，请根据模型和 vLLM 版本补充 `--enable-auto-tool-choice` 和对应的 `--tool-call-parser`。默认配置使用 JSON Action 协议，不要求模型服务支持原生 tool call。
 
-```text
-incremental-sync-cli/
-├── original_requirement.md
-├── 00_problem_brief.md
-├── 01_mvp_scope.md
-├── 02_requirements.md
-├── 03_design.md
-├── 04_tasks.md
-├── 05_test_plan.md
-├── 06_review_checklist.md
-├── 07_final_report.md
-├── prompts/
-│   └── common/
-└── src/
-```
+### 2. 生成 Agent 配置
 
-### Prompt 使用顺序
-
-| 阶段 | 使用命令 | 输入上下文 | 输出落点 |
-| --- | --- | --- | --- |
-| 需求分析 | `aicoding prompt analyze-requirement` | 原始需求或 `original_requirement.md` | `00_problem_brief.md` |
-| 技术设计 | `aicoding prompt make-design` | `00_problem_brief.md`、`01_mvp_scope.md`、`02_requirements.md` | `03_design.md` |
-| 任务拆解 | `aicoding prompt split-tasks` | `00_problem_brief.md`、`01_mvp_scope.md`、`03_design.md` | `04_tasks.md` |
-| 单任务实现 | `aicoding prompt implement-task` | `04_tasks.md` 中指定任务和相关设计文档 | 代码、测试和实现说明 |
-| 代码 Review | `aicoding prompt review-code` | 需求、设计、任务、测试计划和当前代码 | `06_review_checklist.md` |
-| 最终交付 | `aicoding prompt final-report` | 需求、任务、测试结果和 Review 结论 | `07_final_report.md` |
-
-### 2. 分析需求
-
-先查看原始需求：
-
-```bash
-cat incremental-sync-cli/original_requirement.md
-```
-
-然后使用通用 Prompt 辅助填写 `00_problem_brief.md`：
-
-```bash
-aicoding prompt analyze-requirement
-```
-
-把 AI 输出整理到 `00_problem_brief.md`。这一阶段只做需求分析，不写代码。建议明确：
-
-- 核心问题：如何判断文件是否需要同步。
-- 输入：源目录、目标目录、可选参数。
-- 输出：同步结果、跳过数量、失败列表。
-- 约束：本地文件系统、增量同步、基础性能。
-- 需要确认的问题：是否需要删除目标端多余文件、是否需要校验 hash、是否需要并发。
-
-### 3. 定义 MVP 范围
-
-填写 `01_mvp_scope.md`，把范围控制在面试可交付版本：
-
-必须实现：
-
-- 从源目录复制新增文件到目标目录。
-- 对比文件大小和修改时间，只同步变化文件。
-- 支持 `--dry-run`，只展示将要同步的文件。
-- 输出统计信息：新增、更新、跳过、失败。
-- 对源目录不存在、目标路径不可写等错误给出明确提示。
-- 提供 pytest 测试。
-
-暂不实现：
-
-- 分布式同步。
-- 远程对象存储。
-- 复杂权限系统。
-- 文件内容 hash 全量校验。
-- 高级并发调度。
-
-### 4. 生成技术设计
-
-使用设计 Prompt：
-
-```bash
-aicoding prompt make-design
-```
-
-然后把输出写入 `03_design.md`。推荐设计：
-
-```text
-src/
-├── incremental_sync/
-│   ├── __init__.py
-│   ├── cli.py
-│   ├── scanner.py
-│   ├── syncer.py
-│   └── models.py
-└── tests/
-    ├── test_scanner.py
-    ├── test_syncer.py
-    └── test_cli.py
-```
-
-建议模块职责：
-
-- `scanner.py`：扫描源目录和目标目录，判断新增、变更、跳过。
-- `syncer.py`：执行复制或 dry-run。
-- `models.py`：定义同步计划和统计结果。
-- `cli.py`：解析命令行参数并输出结果。
-
-### 5. 拆分任务
-
-使用任务拆解 Prompt：
-
-```bash
-aicoding prompt split-tasks
-```
-
-把输出写入 `04_tasks.md`，拆成小任务，例如：
-
-```text
-T-001 初始化 Python 包结构和 CLI 入口
-T-002 实现文件扫描和变更判断
-T-003 实现 dry-run 同步计划
-T-004 实现真实文件复制
-T-005 实现统计输出和错误处理
-T-006 补充单元测试和 CLI 测试
-T-007 Review 并输出 final report
-```
-
-每个任务都要写清楚：
-
-- 目标。
-- 涉及文件。
-- 验收标准。
-- 测试命令。
-
-### 6. 每次只让 AI 实现一个任务
-
-例如只实现 T-001：
-
-```bash
-aicoding prompt implement-task
-```
-
-给 AI 的实际指令可以写成：
-
-```text
-现在只实现 04_tasks.md 里的 T-001。
-要求：
-1. 只创建项目结构和 CLI 入口。
-2. 不要实现文件扫描、同步逻辑或后续任务。
-3. 写完后说明修改了哪些文件。
-4. 给出运行命令和测试命令。
-```
-
-完成 T-001 并验证后，再继续 T-002、T-003。这样可以避免 AI 一次性过度实现，也方便面试官看到你的工程控制能力。
-
-### 7. 编写测试计划
-
-填写 `05_test_plan.md`，把验收标准转成测试：
-
-- 单元测试：文件大小相同且修改时间相同，应跳过。
-- 单元测试：源文件不存在于目标目录，应标记为新增。
-- 单元测试：源文件大小不同，应标记为更新。
-- CLI 测试：`--dry-run` 不应实际复制文件。
-- CLI 测试：真实同步后目标目录包含新增文件。
-- 错误测试：源目录不存在时返回非 0 退出码。
-
-### 8. Review 和交付检查
-
-实现完成后运行结构检查：
-
-```bash
-aicoding check incremental-sync-cli
-```
-
-再使用 Review Prompt：
-
-```bash
-aicoding prompt review-code
-```
-
-重点检查：
-
-- 是否满足 MVP。
-- 是否有过度实现。
-- 是否覆盖 dry-run、跳过、更新、错误路径。
-- 是否有不必要复杂设计。
-- 测试命令是否稳定通过。
-
-最后使用交付报告 Prompt：
-
-```bash
-aicoding prompt final-report
-```
-
-把输出整理到 `07_final_report.md`，包括：
-
-- 已实现功能。
-- 运行命令。
-- 测试命令。
-- 测试结果。
-- Review 结论。
-- 已知限制。
-- 后续可改进项。
-- 面试讲解要点。
-
-## 常用命令
-
-创建空白工作区：
-
-```bash
-aicoding init my-demo
-```
-
-从需求创建任务工作区：
-
-```bash
-aicoding new "请实现高性能增量数据同步 CLI 工具" --name incremental-sync-cli
-```
-
-查看模板列表：
-
-```bash
-aicoding template list
-```
-
-查看通用 Prompt：
-
-```bash
-aicoding prompt implement-task
-aicoding prompt final-report
-```
-
-兼容工具名写法：
-
-```bash
-aicoding prompt codex implement-task
-```
-
-检查工作区结构：
-
-```bash
-aicoding check incremental-sync-cli
-```
-
-## 开发与测试
-
-运行项目自身测试：
-
-```bash
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest
-```
-
-运行 lint：
-
-```bash
-ruff check .
-```
-
-运行示例项目测试：
-
-```bash
-PYTHONPATH=examples/todo-api/src pytest examples/todo-api/tests
-PYTHONPATH=examples/log-analyzer/src pytest examples/log-analyzer/tests
-```
-
-## 本地 Codex Agent
-
-项目还提供一个本地 Agent Runtime，可以通过 vLLM 暴露的 OpenAI-compatible 接口调用本地模型，覆盖上下文检索、计划执行、工具调用、SSE 事件流、记忆和报告生成。
-
-生成配置：
+在要处理的项目目录中执行：
 
 ```bash
 aicoding agent config init
 ```
 
-索引当前项目：
+默认会生成 `aicoding-agent.yaml`：
+
+```yaml
+llm:
+  base_url: http://127.0.0.1:8000/v1
+  model: Qwen/Qwen2.5-Coder-7B-Instruct
+  api_key: EMPTY
+  timeout_seconds: 300
+  max_tokens: 4096
+  context_window: 32768
+agent:
+  mode: plan-execute-replan
+  max_steps: 8
+  enable_native_tool_call: false
+tools:
+  allow_write: false
+  allow_shell: false
+```
+
+默认配置只允许安全读操作。需要让 Agent 修改文件或运行测试时，再显式打开：
+
+```yaml
+tools:
+  allow_write: true
+  allow_shell: true
+```
+
+### 3. 索引项目上下文
 
 ```bash
 aicoding agent index
 ```
 
-运行一次 Agent 任务：
+索引结果会写入：
 
-```bash
-aicoding agent run "实现高性能增量数据同步 CLI 工具"
+```text
+.aicoding/agent/index.sqlite
 ```
 
-启动本地浏览器界面：
+### 4. 运行一次 Agent 任务
+
+```bash
+aicoding agent run "阅读当前项目，修复 README 中过时的项目介绍"
+```
+
+运行完成后会输出最终结果，并生成事件和报告路径：
+
+```text
+.aicoding/agent/runs/<run_id>/events.jsonl
+.aicoding/agent/runs/<run_id>/report.md
+```
+
+### 5. 打开浏览器界面
 
 ```bash
 aicoding agent ui
 ```
 
-打开：
+访问：
 
 ```text
 http://127.0.0.1:8766
 ```
 
-在网页中按这个顺序执行：
+Web UI 支持创建任务、启动 Agent run，并实时查看排队、规划、模型输出、工具调用、工具结果、错误和最终回答。
 
-1. 在 `Task Workspace` 区域填写 `Name`，例如 `incremental-sync-cli`。
-2. 在需求输入框粘贴初始需求，点击 `Create Workspace`。这一步会生成 `original_requirement.md`、`00_problem_brief.md` 到 `07_final_report.md`、`prompts/common/` 和 `src/`。
-3. 依次点击 `需求分析`、`设计方案`、`任务拆解`、`实现任务`、`测试报告`，每次按钮会把当前步骤的指令填入对话框。
-4. 检查指令后点击 `Run Agent`，右侧 `Run Trace` 会展示模型输出、工具调用、工具结果和最终答复。
-
-查看本地 Agent 详细说明：
+## 常用命令
 
 ```bash
-cat docs/local_agent.md
+# 生成默认配置
+aicoding agent config init
+
+# 索引当前 workspace
+aicoding agent index
+
+# 启动本地对话
+aicoding agent chat
+
+# 执行一次完整任务
+aicoding agent run "实现一个具体任务"
+
+# Review 当前项目
+aicoding agent review
+
+# 从最近一次运行生成报告
+aicoding agent report --task "任务名称"
+
+# 启动 SSE 事件流
+aicoding agent serve
+
+# 启动浏览器 UI
+aicoding agent ui
+```
+
+## 运行数据
+
+Agent 运行数据保存在当前 workspace 的 `.aicoding/agent/` 下：
+
+```text
+.aicoding/agent/
+├── index.sqlite
+├── memory.sqlite
+└── runs/
+    └── <run_id>/
+        ├── events.jsonl
+        └── report.md
+```
+
+这些文件属于本地运行状态，默认不会提交到 Git。
+
+## 工具安全边界
+
+内置工具包括：
+
+- `list_files`
+- `read_file`
+- `search_text`
+- `write_file`
+- `apply_patch`
+- `run_tests`
+- `git_diff`
+
+安全策略：
+
+- 所有路径限制在 workspace 内。
+- `write_file` 和 `apply_patch` 默认关闭。
+- `run_tests` 默认关闭。
+- shell 命令会拒绝明显危险的操作，例如 `rm -rf` 和 `git reset --hard`。
+- 是否允许写文件和运行 shell 由 `aicoding-agent.yaml` 控制。
+
+## Function Call 策略
+
+Agent 支持两种工具调用方式。
+
+默认方式是 JSON Action。它不依赖 vLLM 的原生 tool call 能力，模型只需要按约定输出 JSON：
+
+```json
+{"thought": "读取 README", "action": {"tool": "read_file", "args": {"path": "README.md"}}}
+```
+
+完成任务时输出：
+
+```json
+{"thought": "完成", "final": "最终结果"}
+```
+
+如果模型服务支持 OpenAI-compatible 原生 `tool_calls`，可以在配置中打开：
+
+```yaml
+agent:
+  enable_native_tool_call: true
+```
+
+此时 vLLM 启动参数也需要包含 `--enable-auto-tool-choice` 和匹配模型的 `--tool-call-parser`。
+
+## 工作区模板
+
+`aicoding` 仍然内置一组结构化工作区模板，用来把一个 coding 任务拆成需求、设计、任务、测试和报告。这些模板现在是 Agent 平台的辅助能力，不是项目的主定位。
+
+创建空工作区：
+
+```bash
+aicoding init demo-task
+```
+
+基于原始需求创建工作区：
+
+```bash
+aicoding new "实现一个增量文件同步 CLI" --name incremental-sync-cli
+```
+
+生成的工作区包含：
+
+```text
+00_problem_brief.md
+01_mvp_scope.md
+02_requirements.md
+03_design.md
+04_tasks.md
+05_test_plan.md
+06_review_checklist.md
+07_final_report.md
+prompts/common/
+src/
+```
+
+查看内置模板和 Prompt：
+
+```bash
+aicoding template list
+aicoding prompt analyze-requirement
+aicoding prompt make-design
+aicoding prompt split-tasks
+aicoding prompt implement-task
+aicoding prompt review-code
+aicoding prompt final-report
+```
+
+## 项目结构
+
+```text
+aicoding/
+├── agent/                 # Agent 执行、配置、工具、RAG、事件和 Web UI
+├── docs/                  # 项目文档
+├── examples/              # 示例工作区
+├── prompts/               # 内置 Prompt
+├── rubrics/               # 检查清单和评分参考
+├── templates/             # 工作区 Markdown 模板
+├── tests/                 # 单元测试
+├── cli.py                 # Typer CLI 入口
+├── generator.py           # 工作区生成逻辑
+├── templates.py           # 模板和 Prompt 发现逻辑
+└── pyproject.toml
+```
+
+## 开发与测试
+
+运行测试：
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest
+```
+
+在安装了全局 ROS/launch testing 等 pytest 插件的环境里，建议保留 `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`，避免外部插件影响本项目测试。
+
+检查包入口：
+
+```bash
+aicoding --help
+aicoding agent --help
 ```
