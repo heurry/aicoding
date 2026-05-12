@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aicoding"
+version = "0.1.0"
+description = "A workflow template and CLI for AI-assisted coding interview tasks."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+  { name = "AI Coding Interview Kit Contributors" }
+]
+dependencies = [
+  "jinja2>=3.1",
+  "typer>=0.9",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.5",
+]
+
+[project.scripts]
+aicoding = "aicoding.cli:app"
+
+[tool.setuptools]
+packages = ["aicoding", "aicoding.agent", "aicoding.agent.web_assets"]
+
+[tool.setuptools.package-dir]
+aicoding = "."
+
+[tool.setuptools.package-data]
+"aicoding" = ["templates/*.j2", "prompts/*/*.md"]
+"aicoding.agent.web_assets" = ["*.html", "*.css", "*.js"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

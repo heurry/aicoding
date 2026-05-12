@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI Coding Agent</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="mark" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <div>
+            <h1>AI Coding Agent</h1>
+            <p id="workspace">Loading workspace</p>
+          </div>
+        </div>
+        <div class="status-strip">
+          <span id="model">model</span>
+          <span id="mode">mode</span>
+          <span id="guards">guards</span>
+        </div>
+      </header>
+
+      <main class="layout">
+        <section class="conversation" aria-label="Agent conversation">
+          <section class="workspace-panel" aria-label="Interview workspace setup">
+            <div class="panel-head">
+              <h2>Task Workspace</h2>
+              <span id="active-workspace">root</span>
+            </div>
+            <form class="workspace-form" id="workspace-form">
+              <div class="field-row">
+                <label for="workspace-name">Name</label>
+                <input id="workspace-name" name="workspace-name" value="incremental-sync-cli" required />
+              </div>
+              <textarea
+                id="workspace-requirement"
+                name="workspace-requirement"
+                rows="4"
+                placeholder="我想做一个：高性能增量数据同步 CLI 工具。目标用户是：需要在本地目录之间同步大量文件的开发者、测试工程师和运维人员。核心问题是：每次同步全量复制太慢，需要只同步新增或变更文件，并能清楚看到同步结果。必须实现的功能：1. 支持从源目录同步到目标目录。2. 只同步新增或变更文件，跳过未变化文件。3. 支持 dry-run，预览将要同步的文件。4. 基于文件大小和修改时间判断文件是否变化。5. 输出同步结果统计，并处理常见错误。"
+                required
+              ></textarea>
+              <div class="workflow-actions">
+                <button type="submit" id="workspace-button">Create Workspace</button>
+                <button type="button" class="secondary workflow-step" data-step="requirements">需求分析</button>
+                <button type="button" class="secondary workflow-step" data-step="design">设计方案</button>
+                <button type="button" class="secondary workflow-step" data-step="tasks">任务拆解</button>
+                <button type="button" class="secondary workflow-step" data-step="implement">实现任务</button>
+                <button type="button" class="secondary workflow-step" data-step="report">测试报告</button>
+              </div>
+            </form>
+          </section>
+          <div class="messages" id="messages"></div>
+          <form class="composer" id="run-form">
+            <textarea
+              id="task"
+              name="task"
+              rows="5"
+              placeholder="输入任务，例如：实现高性能增量数据同步 CLI 工具，并运行测试后生成报告"
+              required
+            ></textarea>
+            <div class="composer-actions">
+              <button type="submit" id="run-button">
+                <span class="button-icon" aria-hidden="true">&gt;</span>
+                Run Agent
+              </button>
+              <button type="button" id="clear-button" class="secondary">
+                <span class="button-icon" aria-hidden="true">x</span>
+                Clear
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section class="trace" aria-label="Agent run trace">
+          <div class="trace-head">
+            <h2>Run Trace</h2>
+            <span id="run-id">idle</span>
+          </div>
+          <div class="timeline" id="timeline"></div>
+        </section>
+      </main>
+    </div>
+    <script src="/assets/app.js"></script>
+  </body>
+</html>
